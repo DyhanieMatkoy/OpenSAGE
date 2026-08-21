@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -130,7 +130,10 @@ public sealed class Game : DisposableBase, IGame
     /// <summary>
     /// This is how fast we actually tick through updates.
     /// </summary>
-    private float LogicUpdateInterval => GameEngine.MsPerLogicFrame / LogicUpdateScaleFactor;
+    private float LogicUpdateInterval =>
+        // Scene3D (and with it GameEngine) only exists once a map is loaded;
+        // fall back to the game-version constant while in menus.
+        (Scene3D?.GameEngine.MsPerLogicFrame ?? SageGame.MsPerLogicFrame()) / LogicUpdateScaleFactor;
 
     public float LogicUpdateScaleFactor { get; set; } = 1f;
 
@@ -864,7 +867,8 @@ public sealed class Game : DisposableBase, IGame
         PartitionCellManager.Update();
     }
 
-    private TimeInterval GetTimeInterval() => new(MapTime.TotalTime, TimeSpan.FromMilliseconds(GameEngine.MsPerLogicFrame));
+    private TimeInterval GetTimeInterval() => new(MapTime.TotalTime,
+        TimeSpan.FromMilliseconds(Scene3D?.GameEngine.MsPerLogicFrame ?? SageGame.MsPerLogicFrame()));
 
     private void ToggleLogicRunning()
     {

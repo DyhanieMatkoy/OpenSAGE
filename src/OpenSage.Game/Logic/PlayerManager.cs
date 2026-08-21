@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenSage.Content;
@@ -68,11 +68,35 @@ public sealed class PlayerManager : IPersistableObject
 
         foreach (var (name, player) in players)
         {
-            player.Allies = allies[name].Select(ally => players[ally]).ToSet();
-            player.Enemies = enemies[name].Select(enemy => players[enemy]).ToSet();
+            // Map template players (e.g. neutral/civilian) can reference players by
+            // names that don't exist in the actual game (e.g. "SkirmishAmerica"),
+            // so skip unknown names instead of throwing.
+            player.Allies = ResolvePlayers(name, allies[name], players, "ally");
+            player.Enemies = ResolvePlayers(name, enemies[name], players, "enemy");
         }
 
         return players.Values;
+    }
+
+    private static HashSet<Player> ResolvePlayers(
+        string playerName,
+        string[] referencedNames,
+        Dictionary<string, Player> players,
+        string relationship)
+    {
+        var result = new HashSet<Player>();
+        foreach (var referencedName in referencedNames)
+        {
+            if (players.TryGetValue(referencedName, out var referenced))
+            {
+                result.Add(referenced);
+            }
+            else
+            {
+                Console.WriteLine($"[OpenSage] Player '{playerName}' references unknown {relationship} '{referencedName}'; ignoring.");
+            }
+        }
+        return result;
     }
 
     public Player GetPlayerByName(string name)

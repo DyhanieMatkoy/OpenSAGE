@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using OpenSage.Data.Ini;
 using OpenSage.Mathematics;
@@ -51,7 +51,22 @@ public class TurretAIUpdate : UpdateModule
 
     internal void Update(BitArray<AutoAcquireEnemiesType> autoAcquireEnemiesWhenIdle)
     {
+        if (GameObject.TurretManualControl)
+        {
+            // A ride/possess mode owns the turret, the weapon target and the
+            // Attacking flag; our state machine would fight it (recentring
+            // the turret, clearing the target while moving, gating Attacking
+            // on turret alignment).
+            return;
+        }
+
         var target = GameObject.CurrentWeapon?.CurrentTarget;
+        if (target != null && target.IsDestroyed)
+        {
+            // The target object is gone; treat it the same as having no target,
+            // otherwise querying its position would throw.
+            target = null;
+        }
         float targetYaw;
 
         var currentFrame = GameEngine.GameLogic.CurrentFrame;

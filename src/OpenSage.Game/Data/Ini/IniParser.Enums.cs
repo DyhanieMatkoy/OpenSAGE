@@ -112,11 +112,7 @@ partial class IniParser
         {
             lock (CachedEnumMap)
             {
-                stringToValueMap = Enum.GetValues(enumType)
-                    .Cast<Enum>()
-                    .Distinct()
-                    .SelectMany(x => GetIniNames(enumType, x).Select(y => new { Name = y, Value = x }))
-                    .Where(x => x.Name != null)
+                stringToValueMap = GetIniNamedValues(enumType)
                     .ToDictionary(x => x.Name, x => x.Value, StringComparer.OrdinalIgnoreCase);
 
                 // It might have been added by another thread.
@@ -137,12 +133,11 @@ partial class IniParser
         {
             lock (CachedEnumMapReverse)
             {
-                valueToStringMap = Enum.GetValues(enumType)
-                    .Cast<Enum>()
-                    .Distinct()
-                    .SelectMany(x => GetIniNames(enumType, x).Select(y => new { Name = y, Value = x }))
-                    .Where(x => x.Name != null)
-                    .ToDictionary(x => x.Value, x => x.Name);
+                // Enums can have several members with the same value (e.g. DamageType
+                // FleshySniper and SubdualMissile are both 31); keep the first name.
+                valueToStringMap = GetIniNamedValues(enumType)
+                    .GroupBy(x => x.Value)
+                    .ToDictionary(x => x.Key, x => x.First().Name);
 
                 // It might have been added by another thread.
                 if (!CachedEnumMapReverse.ContainsKey(enumType))
@@ -152,6 +147,27 @@ partial class IniParser
             }
         }
         return valueToStringMap;
+    }
+
+    private static IEnumerable<(string Name, Enum Value)> GetIniNamedValues(Type enumType)
+    {
+        // Enum.GetValues + Distinct would collapse members that share the same
+        // underlying value (e.g. DamageType.SubdualMissile == DamageType.FleshySniper),
+        // losing their INI names. Enumerate the fields instead.
+        foreach (var field in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            var iniEnumAttribute = field.GetCustomAttribute<IniEnumAttribute>();
+            if (iniEnumAttribute == null)
+            {
+                continue;
+            }
+
+            var value = (Enum)field.GetValue(null);
+            foreach (var name in iniEnumAttribute.Names)
+            {
+                yield return (name, value);
+            }
+        }
     }
 
     private T ParseEnum<T>(Dictionary<string, T> stringToValueMap)
@@ -352,12 +368,5 @@ partial class IniParser
                 break;
         }
         return true;
-    }
-
-    private static string[] GetIniNames(Type enumType, Enum value)
-    {
-        var field = enumType.GetTypeInfo().GetDeclaredField(value.ToString());
-        var iniEnumAttribute = field.GetCustomAttribute<IniEnumAttribute>();
-        return iniEnumAttribute?.Names ?? new string[0];
     }
 }

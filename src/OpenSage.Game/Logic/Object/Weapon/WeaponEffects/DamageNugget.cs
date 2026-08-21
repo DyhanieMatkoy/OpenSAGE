@@ -1,4 +1,4 @@
-﻿using FixedMath.NET;
+using FixedMath.NET;
 using OpenSage.Data.Ini;
 using OpenSage.Mathematics;
 
@@ -120,6 +120,8 @@ public class DamageNugget : WeaponEffectNugget
             //TODO: increase damage with context.Weapon.Template.WeaponBonuses
         }
 
-        context.Weapon.CurrentTarget.DoDamage(DamageType, (Fix64)Damage, DeathType, context.Weapon.ParentGameObject);
+        // The target can have been cleared (e.g. by the turret AI) or destroyed
+        // between the state machine deciding to fire and the shot landing.
+        context.Weapon.CurrentTarget?.DoDamage(DamageType, (Fix64)Damage, DeathType, context.Weapon.ParentGameObject);
     }
 }

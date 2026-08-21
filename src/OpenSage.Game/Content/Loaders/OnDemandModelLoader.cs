@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -11,6 +11,8 @@ namespace OpenSage.Content.Loaders;
 
 internal sealed class OnDemandModelLoader : IOnDemandAssetLoader<Model>
 {
+    private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
+
     private readonly IPathResolver _pathResolver;
 
     public OnDemandModelLoader(IPathResolver pathResolver)
@@ -33,6 +35,7 @@ internal sealed class OnDemandModelLoader : IOnDemandAssetLoader<Model>
 
         if (entry == null)
         {
+            Logger.Warn($"Model '{name}' not found in file system");
             return null;
         }
 

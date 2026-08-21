@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -17,6 +17,48 @@ public sealed class Bridge : DisposableBase
     private readonly Model _model;
     private readonly ModelInstance _modelInstance;
     private readonly List<Tuple<ModelSubObject, Matrix4x4>> _meshes;
+
+    // Deck surface approximation for gameplay queries (the height map under
+    // a bridge is the water/riverbed, not the road).
+    private Vector3 _deckStart;
+    private Vector3 _deckEnd;
+    private float _deckHalfWidth;
+    private float _deckAxisLengthSquared = 1f;
+
+    /// <summary>
+    /// Height of the road surface at the given horizontal position, if that
+    /// position lies on this bridge's deck. The deck is modeled as a ruled
+    /// surface between the two bank heights (the model origin sits at road
+    /// level; rails rise above it), spanning the deck's width.
+    /// </summary>
+    public bool TryGetDeckHeight(float x, float y, out float height)
+    {
+        height = 0f;
+
+        if (_model == null)
+        {
+            return false;
+        }
+
+        var dx = _deckEnd.X - _deckStart.X;
+        var dy = _deckEnd.Y - _deckStart.Y;
+        var t = ((x - _deckStart.X) * dx + (y - _deckStart.Y) * dy) / _deckAxisLengthSquared;
+        if (t < -0.02f || t > 1.02f)
+        {
+            return false;
+        }
+
+        t = Math.Clamp(t, 0f, 1f);
+        var px = x - (_deckStart.X + dx * t);
+        var py = y - (_deckStart.Y + dy * t);
+        if (MathF.Sqrt(px * px + py * py) > _deckHalfWidth)
+        {
+            return false;
+        }
+
+        height = _deckStart.Z + (_deckEnd.Z - _deckStart.Z) * t;
+        return true;
+    }
 
     internal Bridge(
         IGameEngine gameEngine,
@@ -87,6 +129,19 @@ public sealed class Bridge : DisposableBase
 
         var endPositionWithHeight = endPosition;
         endPositionWithHeight.Z = gameEngine.Scene3D.Terrain.HeightMap.GetHeight(endPosition.X, endPosition.Y) + heightBias;
+
+        // Deck footprint for TryGetDeckHeight: the road runs between the two
+        // bank points, as wide as the bridge model (Y extent, like the towers
+        // are placed from the left piece's bounds).
+        var transformedLeftBoundsForWidth = AxisAlignedBoundingBox.Transform(
+            bridgeLeft.RenderObject.BoundingBox,
+            modelInstance.RelativeBoneTransforms[bridgeLeft.Bone.Index]);
+        _deckStart = startPositionWithHeight;
+        _deckEnd = endPositionWithHeight;
+        _deckHalfWidth = (transformedLeftBoundsForWidth.Max.Y - transformedLeftBoundsForWidth.Min.Y) * template.BridgeScale * 0.5f;
+        _deckAxisLengthSquared = MathF.Max(1f, Vector3.DistanceSquared(
+            new Vector3(startPosition.X, startPosition.Y, 0f),
+            new Vector3(endPosition.X, endPosition.Y, 0f)));
 
         var horizontalDistance = Vector3.Distance(startPosition, endPosition);
 

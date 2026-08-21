@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -75,6 +75,7 @@ public sealed class OrderProcessor
                         GameObject? lastUnit = null;
                         foreach (var unit in player.SelectedUnits)
                         {
+                            unit.AIUpdate?.CancelAttackPursuit();
                             unit.AIUpdate?.SetTargetPoint(targetPosition);
                             var sound = unit.BodyModule?.DamageState.IsWorseThan(BodyDamageType.Damaged) ?? false
                                 ? unit.Definition.SoundMoveStartDamaged?.Value
@@ -164,7 +165,8 @@ public sealed class OrderProcessor
                 case OrderType.StopMoving:
                     foreach (var unit in player.SelectedUnits)
                     {
-                        unit.AIUpdate.Stop();
+                        unit.AIUpdate?.CancelAttackPursuit();
+                        unit.AIUpdate?.Stop();
                     }
                     break;
 
@@ -268,12 +270,16 @@ public sealed class OrderProcessor
                 case OrderType.ForceAttackObject:
                     {
                         var objectId = order.Arguments[0].Value.ObjectId;
+                        var targetObject = _game.Scene3D.GameObjects.GetObjectById(objectId);
 
                         foreach (var unit in player.SelectedUnits)
                         {
                             if (unit.CanAttack)
                             {
                                 unit.CurrentWeapon?.SetTarget(new WeaponTarget(_game.Scene3D.GameObjects, objectId));
+                                // Move into weapon range and keep firing until the target is destroyed.
+                                unit.AIUpdate?.CancelAttackPursuit();
+                                unit.AIUpdate?.AIAttackObject(targetObject);
                             }
                         }
 
@@ -298,7 +304,20 @@ public sealed class OrderProcessor
                             if (unit.CanAttack)
                             {
                                 unit.CurrentWeapon?.SetTarget(new WeaponTarget(targetPosition));
+                                // Move into weapon range and keep firing at the ground position.
+                                unit.AIUpdate?.CancelAttackPursuit();
+                                unit.AIUpdate?.AIAttackPosition(targetPosition);
                             }
+                        }
+                    }
+                    break;
+
+                case OrderType.AttackMove:
+                    {
+                        var destination = order.Arguments[0].Value.Position;
+                        foreach (var unit in player.SelectedUnits)
+                        {
+                            unit.AIUpdate?.AIAttackMoveTo(destination);
                         }
                     }
                     break;

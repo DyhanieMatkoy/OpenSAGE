@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -265,12 +265,25 @@ public sealed class GameObject : Entity, IInspectable, ICollidable, IPersistable
 
     public DamageInfoOutput AttemptDamage(in DamageInfoInput damageInput)
     {
+        // Visual-only actors (adapter-driven shells) opt out of the whole
+        // damage pipeline: no HP loss, no damage states, no death behaviors.
+        if (Invulnerable)
+        {
+            return new DamageInfoOutput { NoEffect = true };
+        }
+
         var damageOutput = _body?.AttemptDamage(damageInput) ?? default;
 
         // TODO(Port): shockwave and radar stuff.
 
         return damageOutput;
     }
+
+    /// <summary>
+    /// When true, the object ignores all incoming damage (visual-only shells,
+    /// cutscene actors). It can still be removed via <see cref="Destroy"/>.
+    /// </summary>
+    public bool Invulnerable { get; set; }
 
     public DamageInfoOutput AttemptHealing(float amount, GameObject source)
     {
@@ -358,6 +371,17 @@ public sealed class GameObject : Entity, IInspectable, ICollidable, IPersistable
 
     public float TurretYaw { get; set; }
     public float TurretPitch { get; set; }
+
+    /// <summary>
+    /// When true, <see cref="Update.AIUpdate.TurretAIUpdate"/> and the
+    /// weapon-aiming part of <see cref="Update.AIUpdate.AIUpdate"/> stand
+    /// down: they stop realigning the turret, stop clearing the weapon
+    /// target while moving and stop toggling the Attacking model condition.
+    /// The code that set this flag (e.g. a ride/possess mode) fully owns
+    /// <see cref="TurretYaw"/>, <see cref="TurretPitch"/>, the weapon target
+    /// and the Attacking flag.
+    /// </summary>
+    public bool TurretManualControl { get; set; }
 
     public bool IsPlacementPreview { get; set; }
 
@@ -1090,7 +1114,10 @@ public sealed class GameObject : Entity, IInspectable, ICollidable, IPersistable
 
     internal void BuildRenderList(RenderList renderList, Camera camera, in TimeInterval gameTime)
     {
-        if (ModelConditionFlags.Get(ModelConditionFlag.Sold) || Hidden)
+        // Destroyed objects keep their draw modules disposed (Drawable.Destroy) until
+        // GameLogic.DeleteDestroyed removes them on the next logic tick; skip them so we
+        // never enqueue render items that reference disposed GPU buffers.
+        if (IsDestroyed || ModelConditionFlags.Get(ModelConditionFlag.Sold) || Hidden)
         {
             return;
         }
@@ -1280,6 +1307,15 @@ public sealed class GameObject : Entity, IInspectable, ICollidable, IPersistable
     /// </summary>
     public void Kill(DamageType damageType = DamageType.Unresistable, DeathType deathType = DeathType.Normal)
     {
+        // Visual-only actors (Invulnerable shells) opt out of the damage
+        // pipeline, so a Kill attempt on them is a silent no-op. Without this,
+        // engine paths (LifetimeUpdate, SlavedUpdate, topple, resting-kill)
+        // would trip the assert below and hard-crash the game mid-session.
+        if (Invulnerable)
+        {
+            return;
+        }
+
         // Do unmodifiable damage equal to their max health to kill.
         var damageOutput = AttemptDamage(new DamageInfoInput
         {
@@ -1491,6 +1527,8 @@ public sealed class GameObject : Entity, IInspectable, ICollidable, IPersistable
         // No need to see if we should skip updates, this flag has no effect on skipping updates.
     }
 
+    public bool IsCaptured => GetPrivateStatus(ObjectPrivateStatusFlags.Captured);
+
     private bool GetPrivateStatus(ObjectPrivateStatusFlags flag) => (_privateStatus & flag) != 0;
 
     private void SetPrivateStatus(ObjectPrivateStatusFlags flag, bool value)
@@ -1517,7 +1555,12 @@ public sealed class GameObject : Entity, IInspectable, ICollidable, IPersistable
 
     public void Defect(Team newTeam, uint detectionTime)
     {
-        // TODO(Port): Implement this.
+        // TODO(Port): detectionTime (delayed stealth detection) is not implemented.
+        if (newTeam?.ControllingPlayer is { } newOwner)
+        {
+            Team = newTeam;
+            Owner = newOwner;
+        }
     }
 
     internal void Sell()

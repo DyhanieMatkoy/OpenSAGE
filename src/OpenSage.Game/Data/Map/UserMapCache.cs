@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
@@ -84,27 +84,62 @@ internal class UserMapCache
         // maps folder may not
         var mapsPath = Path.GetDirectoryName(fullMapCacheIniPath);
 
-        if (!Directory.Exists(mapsPath))
-            Directory.CreateDirectory(mapsPath);
+        try
+        {
+            if (!Directory.Exists(mapsPath))
+                Directory.CreateDirectory(mapsPath);
 
-        GenerateMapCacheIniFile(fullMapCacheIniPath, mapCacheEntries);
+            GenerateMapCacheIniFile(fullMapCacheIniPath, mapCacheEntries);
 
-        mapCacheIniEntry = new FileSystemEntry(
-            _contentManager.UserDataFileSystem,
-            MapCacheIniPath,
-            (uint)new FileInfo(fullMapCacheIniPath).Length,
-            () => File.OpenRead(fullMapCacheIniPath));
+            mapCacheIniEntry = new FileSystemEntry(
+                _contentManager.UserDataFileSystem,
+                MapCacheIniPath,
+                (uint)new FileInfo(fullMapCacheIniPath).Length,
+                () => File.OpenRead(fullMapCacheIniPath));
 
-        //_contentManager.UserDataFileSystem.Update(mapCacheIniEntry);
-        _contentManager.LoadIniFile(mapCacheIniEntry);
+            //_contentManager.UserDataFileSystem.Update(mapCacheIniEntry);
+            _contentManager.LoadIniFile(mapCacheIniEntry);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // A failing user-map cache write (e.g. read-only Documents folder) must not
+            // prevent the game from starting - user maps are simply unavailable then.
+            Logger.Warn($"Failed to write user map cache '{fullMapCacheIniPath}': {ex.Message}");
+        }
     }
 
     private IEnumerable<FileSystemEntry> EnumerateMaps()
     {
-        return _contentManager.UserDataFileSystem.GetFilesInDirectory(
+        foreach (var entry in _contentManager.UserDataFileSystem.GetFilesInDirectory(
             "Maps",
             "*.map",
-            SearchOption.AllDirectories);
+            SearchOption.AllDirectories))
+        {
+            yield return entry;
+        }
+
+        // Zero Hour: also pick up user maps from the base Generals documents
+        // folder (FilthRaid keeps its custom maps there; entries are keyed by
+        // their absolute path, which DiskFileSystem.GetFile resolves fine).
+        if (_contentManager.SageGame == SageGame.CncGeneralsZeroHour)
+        {
+            var baseMapsRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                "Command and Conquer Generals Data",
+                "Maps");
+            if (Directory.Exists(baseMapsRoot))
+            {
+                foreach (var mapPath in Directory.EnumerateFiles(baseMapsRoot, "*.map", SearchOption.AllDirectories))
+                {
+                    var fileInfo = new FileInfo(mapPath);
+                    yield return new FileSystemEntry(
+                        _contentManager.UserDataFileSystem,
+                        fileInfo.FullName,
+                        (uint)fileInfo.Length,
+                        () => File.OpenRead(fileInfo.FullName));
+                }
+            }
+        }
     }
 
     private MapCache BuildMapCache(FileSystemEntry fileSystemEntry, FileInfo fileInfo, AssetStore assetStore)

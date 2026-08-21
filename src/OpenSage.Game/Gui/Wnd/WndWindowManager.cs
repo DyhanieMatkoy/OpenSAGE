@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenSage.Gui.Wnd.Controls;
@@ -13,7 +13,7 @@ public sealed class WndWindowManager
 
     public int OpenWindowCount => WindowStack.Count;
 
-    internal Stack<Window> WindowStack { get; }
+    public Stack<Window> WindowStack { get; }
 
     public WindowTransitionManager TransitionManager { get; }
     public Control FocussedControl { get; private set; }

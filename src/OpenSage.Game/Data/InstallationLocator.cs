@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -32,6 +32,13 @@ public sealed class GameInstallation
     public IGameDefinition Game { get; }
     public string Path { get; }
 
+    /// <summary>
+    /// Extra loose-file directories searched before the game install itself
+    /// (mod support). Later additions do not override earlier ones; all of
+    /// them override the game's own files.
+    /// </summary>
+    public List<string> ExtraDirectories { get; } = [];
+
     private readonly GameInstallation _baseGameInstallation;
 
     public GameInstallation(IGameDefinition game, string path, GameInstallation baseGame = null)
@@ -52,6 +59,16 @@ public sealed class GameInstallation
             result = new CompositeFileSystem(
                 result,
                 new BigFileSystem(_baseGameInstallation.Path));
+        }
+
+        foreach (var directory in ExtraDirectories)
+        {
+            if (System.IO.Directory.Exists(directory))
+            {
+                result = new CompositeFileSystem(
+                    new DiskFileSystem(directory),
+                    result);
+            }
         }
 
         return result;

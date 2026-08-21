@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using OpenSage.Gui.ControlBar;
 using OpenSage.Logic;
@@ -11,6 +11,8 @@ namespace OpenSage.Gui;
 
 public static class CommandButtonCallback
 {
+    private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
+
     public static void HandleCommand(IGame game, CommandButton commandButton, ObjectDefinition objectDefinition, bool cancel = false, int index = 0)
     {
         var playerIndex = game.Scene3D.GetPlayerIndex(game.Scene3D.LocalPlayer);
@@ -106,8 +108,18 @@ public static class CommandButtonCallback
                 order = CreateOrder(OrderType.StopMoving);
                 break;
 
+            case CommandType.AttackMove:
+                game.OrderGenerator.StartAttackMove();
+                break;
+
+            case CommandType.Guard:
+                // Guard-in-place: halt and hold position.
+                order = CreateOrder(OrderType.StopMoving);
+                break;
+
             case CommandType.SpecialPowerFromCommandCenter:
             // TODO: This must somehow invoke the special power from the command center
+            case CommandType.SpecialPowerFromShortcut:
             case CommandType.SpecialPower:
                 {
                     var specialPower = commandButton.SpecialPower.Value;
@@ -146,7 +158,9 @@ public static class CommandButtonCallback
                     else
                     {
                         order = CreateOrder(OrderType.SpecialPower);
-                        order.AddIntegerArgument(specialPower.InternalId);
+                        // OrderProcessor casts this argument to SpecialPowerType,
+                        // so it must be the enum value, not the asset InternalId.
+                        order.AddIntegerArgument((int) specialPower.Type);
                         order.AddIntegerArgument(0);
                         order.AddObjectIdArgument(ObjectId.Invalid);
                     }
@@ -188,7 +202,9 @@ public static class CommandButtonCallback
                 break;
 
             default:
-                throw new NotImplementedException();
+                // Don't crash the game over an unhandled command type; just log it.
+                Logger.Warn($"Unhandled command button type {commandButton.Command} for button {commandButton.Name}");
+                break;
         }
 
         if (order != null)

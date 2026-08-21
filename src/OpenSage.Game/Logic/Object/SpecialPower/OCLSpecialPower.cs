@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -21,6 +21,12 @@ public class OCLSpecialPowerModule : SpecialPowerModule
 
     // todo: unclear what this offset should be
     private const int CreateAboveLocationOffset = 250;
+
+    internal override void Activate(Vector3 position)
+    {
+        // creates the OCL, and plays sounds / starts the reload countdown via base.Activate
+        Activate(position, GameObject);
+    }
 
     internal void Activate(Vector3 position, GameObject source)
     {
@@ -62,7 +68,7 @@ public class OCLSpecialPowerModule : SpecialPowerModule
             // todo: configure deliverpayloadaiupdate
         }
 
-        Activate(spawnPosition);
+        base.Activate(spawnPosition);
     }
 
     private Vector3 GetEdgeNearestToPosition(Vector3 sourcePosition)

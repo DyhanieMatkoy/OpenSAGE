@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using FixedMath.NET;
 
 namespace OpenSage.Logic.Object;
@@ -37,7 +37,9 @@ internal sealed class WeaponTarget
     {
         if (TargetType == WeaponTargetType.Object)
         {
-            GetTargetObject().AttemptDamage(new DamageInfoInput(damageDealer)
+            // The target object may have been destroyed since the caller last
+            // checked (IsDestroyed); GetTargetObject() returns null then.
+            GetTargetObject()?.AttemptDamage(new DamageInfoInput(damageDealer)
             {
                 DamageType = damageType,
                 DeathType = deathType,

@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System;
 using System.Linq;
@@ -100,11 +100,16 @@ public sealed class SpecialPowerOrderGenerator : OrderGenerator, IDisposable
 
         var commandCenterId = commandCenter?.Id ?? ObjectId.Invalid;
 
+        // The first order argument is the SpecialPowerType enum value (see the
+        // replay-format notes in SpecialPowerAtLocationApplicator), NOT the
+        // asset InternalId: OrderProcessor casts it back to SpecialPowerType.
+        var specialPowerTypeId = (int) _specialPower.Type;
+
         var specialPowerOrder = _targetType switch
         {
-            SpecialPowerTargetType.Location => Order.CreateSpecialPowerAtLocation(playerIdx, _specialPower.InternalId, WorldPosition, orderFlags, commandCenterId),
-            SpecialPowerTargetType.Object when WorldObject is not null => Order.CreateSpecialPowerAtObject(playerIdx, _specialPower.InternalId, WorldObject.Id, orderFlags, commandCenterId),
-            SpecialPowerTargetType.None => Order.CreateSpecialPower(playerIdx, _specialPower.InternalId, orderFlags, commandCenterId),
+            SpecialPowerTargetType.Location => Order.CreateSpecialPowerAtLocation(playerIdx, specialPowerTypeId, WorldPosition, orderFlags, commandCenterId),
+            SpecialPowerTargetType.Object when WorldObject is not null => Order.CreateSpecialPowerAtObject(playerIdx, specialPowerTypeId, WorldObject.Id, orderFlags, commandCenterId),
+            SpecialPowerTargetType.None => Order.CreateSpecialPower(playerIdx, specialPowerTypeId, orderFlags, commandCenterId),
             _ => null,
         };
 

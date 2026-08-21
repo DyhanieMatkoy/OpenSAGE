@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System;
 using System.Collections.Frozen;
@@ -35,6 +35,14 @@ public sealed class Drawable : Entity, IPersistableObject
 
     public Dictionary<string, bool> ShownSubObjects => _shownSubObjects;
     public Dictionary<string, bool> HiddenSubObjects => _hiddenSubObjects;
+
+    /// <summary>
+    /// When true, the client-side chassis pitch/roll ("physics transform") applied on top of the
+    /// object transform in <see cref="ApplyPhysicsTransform"/> is skipped. Used by kinematically
+    /// driven objects (e.g. the joyride driving mode) which align their transform to the terrain
+    /// themselves, to avoid tilting the model twice on slopes.
+    /// </summary>
+    public bool SuppressPhysicsTransform { get; set; }
 
     public readonly GameObject GameObject;
     public readonly ObjectDefinition Definition;
@@ -399,7 +407,7 @@ public sealed class Drawable : Entity, IPersistableObject
     {
         var obj = GameObject;
 
-        if (obj == null || obj.IsDisabledByType(DisabledType.Held))
+        if (obj == null || obj.IsDisabledByType(DisabledType.Held) || SuppressPhysicsTransform)
         {
             return;
         }

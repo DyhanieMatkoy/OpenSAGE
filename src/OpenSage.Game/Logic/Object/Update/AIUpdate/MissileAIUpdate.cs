@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Numerics;
 using OpenSage.Content;
 using OpenSage.Data.Ini;
@@ -67,9 +67,12 @@ public sealed class MissileAIUpdate : AIUpdate
                     }
 
                     // TODO: What to do if target doesn't exist anymore?
-                    if (GameObject.CurrentWeapon.CurrentTarget != null)
+                    // Projectiles without a weapon of their own (e.g. the
+                    // Dragon Tank's fire wall canister) have no CurrentWeapon.
+                    var missileTarget = GameObject.CurrentWeapon?.CurrentTarget;
+                    if (missileTarget != null && !missileTarget.IsDestroyed)
                     {
-                        AddTargetPoint(GameObject.CurrentWeapon.CurrentTarget.TargetPosition);
+                        AddTargetPoint(missileTarget.TargetPosition);
                     }
 
                     GameObject.Speed = ModuleData.InitialVelocity;

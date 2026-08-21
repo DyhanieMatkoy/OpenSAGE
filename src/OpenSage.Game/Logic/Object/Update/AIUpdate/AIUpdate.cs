@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Numerics;
 using ImGuiNET;
 using OpenSage.Data.Ini;
@@ -15,7 +15,21 @@ public class AIUpdate : UpdateModule
 
     private AIUpdateStateMachine _stateMachine;
 
-    private protected AIUpdateStateMachine StateMachine => _stateMachine ??= CreateStateMachine();
+    private protected AIUpdateStateMachine StateMachine
+    {
+        get
+        {
+            if (_stateMachine == null)
+            {
+                _stateMachine = CreateStateMachine();
+                // Every machine must have its default state initialized before its first
+                // Update(), otherwise StateMachineBase.Update() crashes. Derived classes
+                // override CreateStateMachine() without initializing, so we do it here.
+                _stateMachine.InitializeDefaultState();
+            }
+            return _stateMachine;
+        }
+    }
 
     private readonly LocomotorSet _locomotorSet;
     private LocomotorSetType _currentLocomotorSetType;
@@ -143,9 +157,7 @@ public class AIUpdate : UpdateModule
 
     private protected virtual AIUpdateStateMachine CreateStateMachine()
     {
-        var result = new AIUpdateStateMachine(GameObject, GameEngine, this);
-        result.InitializeDefaultState();
-        return result;
+        return new AIUpdateStateMachine(GameObject, GameEngine, this);
     }
 
     internal void SetLocomotor(LocomotorSetType type)
@@ -286,6 +298,302 @@ public class AIUpdate : UpdateModule
         // TODO(Port): Implement this.
     }
 
+    /// <summary>
+    /// Ordered attack target which this unit pursues until it is destroyed.
+    /// The engine's AttackState machine is not fully ported, so approach logic
+    /// lives in <see cref="UpdateAttackPursuit"/>.
+    /// </summary>
+    private GameObject _pursuitTargetObject;
+
+    /// <summary>
+    /// Ordered force-attack ground position which this unit pursues.
+    /// </summary>
+    private Vector3? _pursuitTargetPosition;
+
+    /// <summary>
+    /// Attack-move destination: move there, engaging enemy objects that come
+    /// within weapon range along the way.
+    /// </summary>
+    private Vector3? _attackMoveDestination;
+
+    private LogicFrame _nextAttackMoveScanFrame;
+
+    /// <summary>
+    /// Ordered capture target: the enemy/neutral building this unit walks to
+    /// and takes over (ranger/rebel/red guard capture, black lotus hack).
+    /// </summary>
+    private GameObject _captureTargetBuilding;
+
+    /// <summary>
+    /// Orders this unit to attack the given object: it will move into weapon range
+    /// and keep firing until the target is destroyed or another order is issued.
+    /// </summary>
+    public void AIAttackObject(GameObject target)
+    {
+        _pursuitTargetObject = target;
+        _pursuitTargetPosition = null;
+        _captureTargetBuilding = null;
+    }
+
+    /// <summary>
+    /// Orders this unit to attack the given ground position (force-fire, e.g. Ctrl+click
+    /// on the ground): it will move into weapon range and keep firing at that position.
+    /// </summary>
+    public void AIAttackPosition(Vector3 position)
+    {
+        _pursuitTargetObject = null;
+        _pursuitTargetPosition = position;
+        _captureTargetBuilding = null;
+    }
+
+    /// <summary>
+    /// Orders this unit to attack-move to the given position: move there, stopping to
+    /// engage enemy objects which come within weapon range, then resume moving.
+    /// </summary>
+    public void AIAttackMoveTo(Vector3 destination)
+    {
+        CancelAttackPursuit();
+        _attackMoveDestination = destination;
+        SetTargetPoint(destination);
+    }
+
+    /// <summary>
+    /// Cancels a pending ordered attack or attack-move (e.g. when a move or stop order is issued).
+    /// </summary>
+    public void CancelAttackPursuit()
+    {
+        _pursuitTargetObject = null;
+        _pursuitTargetPosition = null;
+        _attackMoveDestination = null;
+        _captureTargetBuilding = null;
+    }
+
+    /// <summary>
+    /// Orders this unit to capture the given building: it walks up to the
+    /// structure and takes it over once adjacent. The original's CaptureState
+    /// machine is not ported, so the approach lives here like the attack
+    /// pursuit above.
+    /// </summary>
+    public void AICaptureObject(GameObject target)
+    {
+        CancelAttackPursuit();
+        _captureTargetBuilding = target;
+        Logger.Info($"{GameObject.Definition.Name} ordered to capture {target.Definition.Name}");
+    }
+
+    private void UpdateCapturePursuit()
+    {
+        var building = _captureTargetBuilding;
+        if (building == null)
+        {
+            return;
+        }
+
+        if (building.IsDestroyed || building.Owner == GameObject.Owner)
+        {
+            // Gone, or a teammate captured it first: stand down.
+            _captureTargetBuilding = null;
+            return;
+        }
+
+        // Adjacent = within the footprint's bounding circle (a wide
+        // structure's corners reach past MajorRadius, and pathfinding
+        // marks the whole collider box impassable, so the unit can only
+        // ever walk to the box's edge).
+        var captureRange = building.Definition.CurrentGeometryShape.MajorRadius;
+        foreach (var collider in building.Colliders)
+        {
+            var aabb = collider.AxisAlignedBoundingArea;
+            var halfDiagonal = (float) System.Math.Sqrt(aabb.Width * aabb.Width + aabb.Height * aabb.Height) / 2f;
+            if (halfDiagonal > captureRange)
+            {
+                captureRange = halfDiagonal;
+            }
+        }
+        captureRange += 10f;
+
+        var distance = Vector2.Distance(
+            new Vector2(GameObject.Translation.X, GameObject.Translation.Y),
+            new Vector2(building.Translation.X, building.Translation.Y));
+
+        if (distance > captureRange)
+        {
+            // Walk to the edge of the structure (pathfinding snaps the goal
+            // to passable ground just outside the footprint, which is within
+            // captureRange thanks to the margin above).
+            var direction = Vector3.Normalize(building.Translation - GameObject.Translation);
+            var destination = building.Translation - direction * (captureRange * 0.75f);
+            if (TargetPoints.Count == 0 || Vector3.Distance(TargetPoints[^1], destination) > 10f)
+            {
+                TargetPoints.Clear();
+                AppendPathToTargetPoint(destination);
+            }
+        }
+        else
+        {
+            CompleteBuildingCapture(building);
+        }
+    }
+
+    /// <summary>
+    /// Takes the building over for this unit's owner (ownership, captured
+    /// status, capture model state, one-time deposit bonus) and consumes the
+    /// capturing unit, which enters the structure like the original game.
+    /// </summary>
+    private void CompleteBuildingCapture(GameObject building)
+    {
+        _captureTargetBuilding = null;
+        if (TargetPoints.Count > 0)
+        {
+            StopMovingOnly();
+        }
+
+        var capturer = GameObject;
+
+        if (capturer.Team != null)
+        {
+            building.Team = capturer.Team;
+        }
+        building.Owner = capturer.Owner;
+        building.SetCaptured(true);
+        building.ModelConditionFlags.Set(ModelConditionFlag.Captured, true);
+        building.FindBehavior<AutoDepositUpdate>()?.GrantCaptureBonus();
+
+        // The capturing infantry enters the building and is gone.
+        capturer.Owner?.DeselectUnit(capturer);
+        GameEngine.GameLogic.DestroyObject(capturer);
+    }
+
+    private void UpdateAttackPursuit()
+    {
+        Vector3? targetPosition = null;
+        if (_pursuitTargetObject != null)
+        {
+            if (_pursuitTargetObject.IsDestroyed)
+            {
+                _pursuitTargetObject = null;
+
+                // Attack-move: resume moving to the destination after the target died.
+                if (_attackMoveDestination != null && TargetPoints.Count == 0)
+                {
+                    SetTargetPoint(_attackMoveDestination.Value);
+                }
+            }
+            else
+            {
+                targetPosition = _pursuitTargetObject.Translation;
+            }
+        }
+        else if (_pursuitTargetPosition != null)
+        {
+            targetPosition = _pursuitTargetPosition;
+        }
+
+        if (targetPosition == null)
+        {
+            UpdateAttackMove();
+            return;
+        }
+
+        var weapon = GameObject.CurrentWeapon;
+        if (weapon == null)
+        {
+            CancelAttackPursuit();
+            return;
+        }
+
+        var attackRange = weapon.Template.AttackRange;
+        var distance = Vector3.Distance(GameObject.Translation, targetPosition.Value);
+
+        if (distance > attackRange * 0.9f)
+        {
+            // Out of range: move to a point just inside weapon range of the target.
+            var direction = Vector3.Normalize(targetPosition.Value - GameObject.Translation);
+            var destination = targetPosition.Value - direction * (attackRange * 0.8f);
+            if (TargetPoints.Count == 0 || Vector3.Distance(TargetPoints[^1], destination) > 10f)
+            {
+                TargetPoints.Clear();
+                AppendPathToTargetPoint(destination);
+            }
+        }
+        else
+        {
+            // In range: stop moving and (re)acquire the target. TurretAIUpdate drops the
+            // weapon target while the unit is moving, so restore it once we've stopped.
+            if (TargetPoints.Count > 0)
+            {
+                StopMovingOnly();
+            }
+            else if (weapon.CurrentTarget == null)
+            {
+                if (_pursuitTargetObject != null)
+                {
+                    weapon.SetTarget(new WeaponTarget(GameEngine.GameLogic, _pursuitTargetObject.Id));
+                }
+                else
+                {
+                    weapon.SetTarget(new WeaponTarget(_pursuitTargetPosition.Value));
+                }
+            }
+        }
+    }
+
+    private void UpdateAttackMove()
+    {
+        if (_attackMoveDestination == null)
+        {
+            return;
+        }
+
+        var weapon = GameObject.CurrentWeapon;
+        if (weapon == null)
+        {
+            _attackMoveDestination = null;
+            return;
+        }
+
+        if (TargetPoints.Count == 0)
+        {
+            // Arrived at the destination (or stopped); attack-move is finished.
+            _attackMoveDestination = null;
+            return;
+        }
+
+        // Don't scan every frame - that would be needlessly expensive.
+        var currentFrame = GameEngine.GameLogic.CurrentFrame;
+        if (currentFrame < _nextAttackMoveScanFrame)
+        {
+            return;
+        }
+        _nextAttackMoveScanFrame = currentFrame + new LogicFrameSpan(15);
+
+        // Engage the closest enemy within weapon range.
+        var attackRange = weapon.Template.AttackRange;
+        GameObject closestEnemy = null;
+        var closestDistance = float.MaxValue;
+        foreach (var candidate in GameEngine.Quadtree.FindNearby(GameObject, GameObject.Transform, attackRange))
+        {
+            if (candidate.IsDestroyed || candidate == GameObject || candidate.Owner == null
+                || !GameObject.Owner.Enemies.Contains(candidate.Owner)
+                || !GameObject.CanAttackObject(candidate))
+            {
+                continue;
+            }
+
+            var distance = Vector3.Distance(candidate.Translation, GameObject.Translation);
+            if (distance < closestDistance)
+            {
+                closestDistance = distance;
+                closestEnemy = candidate;
+            }
+        }
+
+        if (closestEnemy != null)
+        {
+            AIAttackObject(closestEnemy);
+        }
+    }
+
     public void AIIdle(CommandSourceType commandSource)
     {
         // TODO(Port): Implement this.
@@ -295,14 +603,19 @@ public class AIUpdate : UpdateModule
     {
         StateMachine.Update();
 
+        UpdateAttackPursuit();
+        UpdateCapturePursuit();
+
         if (_turretAIUpdate != null)
         {
             _turretAIUpdate.Update(ModuleData.AutoAcquireEnemiesWhenIdle);
         }
-        else
+        else if (!GameObject.TurretManualControl)
         {
+            // Hull-aimed weapon: rotate the body towards the target — unless
+            // a ride/possess mode owns the body heading.
             var target = GameObject.CurrentWeapon?.CurrentTarget;
-            if (target != null)
+            if (target != null && !target.IsDestroyed)
             {
                 var directionToTarget = (target.TargetPosition - GameObject.Translation);
                 SetTargetDirection(directionToTarget);

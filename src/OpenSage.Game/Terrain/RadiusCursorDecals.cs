@@ -1,4 +1,6 @@
-﻿using System;
+#nullable enable
+
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using OpenSage.Content;
@@ -12,6 +14,8 @@ namespace OpenSage.Terrain;
 
 internal sealed class RadiusCursorDecals : DisposableBase
 {
+    private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
+
     private readonly GraphicsDevice _graphicsDevice;
 
     private readonly ConstantBuffer<RadiusCursorDecalShaderResources.RadiusCursorDecalConstants> _decalConstantBuffer;
@@ -23,8 +27,9 @@ internal sealed class RadiusCursorDecals : DisposableBase
     private const uint MaxDecals = 8;
     private readonly RadiusCursorDecal[] _decals;
 
-    // TODO: Support non-512px texture sizes.
-    private const uint TextureSize = 512;
+    // Generals radius cursor textures (e.g. SCCSpySatellite_USA) are 256x256.
+    // TODO: Support other texture sizes.
+    private const uint TextureSize = 256;
     private static readonly uint TextureMipLevels = TextureMipMapData.CalculateMipMapCount(TextureSize, TextureSize);
 
     private const uint MaxTextures = 20; // This can be increased if necessary.
@@ -69,55 +74,57 @@ internal sealed class RadiusCursorDecals : DisposableBase
                 TextureUsage.Sampled)));
     }
 
-    private uint GetTextureIndex(Texture texture)
+    private bool TryGetTextureIndex(Texture texture, out uint result)
     {
-        if (!_nameToTextureIndex.TryGetValue(texture, out var result))
+        if (_nameToTextureIndex.TryGetValue(texture, out result))
         {
-            if (_nextTextureIndex == MaxTextures ||
-                texture.Width != texture.Height ||
-                texture.Width != TextureSize)
-            {
-                throw new InvalidOperationException();
-            }
-
-            result = _nextTextureIndex;
-
-            _nameToTextureIndex.Add(texture, _nextTextureIndex);
-
-            var commandList = _graphicsDevice.ResourceFactory.CreateCommandList();
-            commandList.Begin();
-
-            for (var mipLevel = 0u; mipLevel < TextureMipLevels; mipLevel++)
-            {
-                var mipSize = TextureMipMapData.CalculateMipSize(mipLevel, TextureSize);
-
-                commandList.CopyTexture(
-                    texture,
-                    0, 0, 0,
-                    mipLevel,
-                    0,
-                    TextureArray,
-                    0, 0, 0,
-                    mipLevel,
-                    _nextTextureIndex,
-                    mipSize,
-                    mipSize,
-                    1,
-                    1);
-            }
-
-            commandList.End();
-
-            _graphicsDevice.SubmitCommands(commandList);
-
-            _graphicsDevice.DisposeWhenIdle(commandList);
-
-            _graphicsDevice.WaitForIdle();
-
-            _nextTextureIndex++;
+            return true;
         }
 
-        return result;
+        if (_nextTextureIndex == MaxTextures ||
+            texture.Width != texture.Height ||
+            texture.Width != TextureSize)
+        {
+            Logger.Warn($"Cannot use radius cursor decal texture with size {texture.Width}x{texture.Height}; only square {TextureSize}x{TextureSize} textures are supported");
+            return false;
+        }
+
+        _nameToTextureIndex.Add(texture, _nextTextureIndex);
+
+        var commandList = _graphicsDevice.ResourceFactory.CreateCommandList();
+        commandList.Begin();
+
+        for (var mipLevel = 0u; mipLevel < TextureMipLevels; mipLevel++)
+        {
+            var mipSize = TextureMipMapData.CalculateMipSize(mipLevel, TextureSize);
+
+            commandList.CopyTexture(
+                texture,
+                0, 0, 0,
+                mipLevel,
+                0,
+                TextureArray,
+                0, 0, 0,
+                mipLevel,
+                _nextTextureIndex,
+                mipSize,
+                mipSize,
+                1,
+                1);
+        }
+
+        commandList.End();
+
+        _graphicsDevice.SubmitCommands(commandList);
+
+        _graphicsDevice.DisposeWhenIdle(commandList);
+
+        _graphicsDevice.WaitForIdle();
+
+        _nextTextureIndex++;
+
+        result = _nextTextureIndex - 1;
+        return true;
     }
 
     public void Update(in TimeInterval time)
@@ -154,7 +161,7 @@ internal sealed class RadiusCursorDecals : DisposableBase
         _graphicsDevice.UpdateBuffer(DecalsBuffer, 0, _decals);
     }
 
-    public DecalHandle AddDecal(
+    public DecalHandle? AddDecal(
         RadiusDecalTemplate template,
         float radius,
         in TimeInterval time)
@@ -164,7 +171,10 @@ internal sealed class RadiusCursorDecals : DisposableBase
             _decalsStorage.RemoveAt(0);
         }
 
-        var textureIndex = GetTextureIndex(template.Texture.Value.Texture);
+        if (!TryGetTextureIndex(template.Texture.Value.Texture, out var textureIndex))
+        {
+            return null; // render without the decal rather than crashing
+        }
 
         DecalHandle result;
         _decalsStorage.Add(result = new DecalHandle
@@ -199,7 +209,7 @@ internal sealed class RadiusCursorDecals : DisposableBase
 internal sealed class DecalHandle
 {
     public RadiusCursorDecal Decal;
-    public RadiusDecalTemplate Template;
+    public RadiusDecalTemplate Template = null!;
     public bool IsOpacityIncreasing;
     public float OpacityDeltaPerMillisecond;
     public TimeSpan NextOpacityDirectionChange;

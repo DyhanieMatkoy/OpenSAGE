@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Numerics;
 using ImGuiNET;
 using OpenSage.Audio;
@@ -875,8 +875,7 @@ public class PhysicsBehavior : UpdateModule, ICollideModule
         //    return;
         //}
 
-        // TODO(Port): Implement this.
-        throw new NotImplementedException();
+        // Bounce sounds are not implemented yet; don't crash on landing.
     }
 
     private UpdateSleepTime CalculateSleepTime()

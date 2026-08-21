@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Numerics;
 using OpenSage.Content;
 using OpenSage.Data.Ini;
@@ -68,7 +68,9 @@ public sealed class ProjectileNugget : WeaponEffectNugget
 
         projectileObject.SetWarhead(warheadTemplate);
 
-        projectileObject.CurrentWeapon.SetTarget(context.Weapon.CurrentTarget);
+        // Projectile objects don't get a weapon of their own until SetWarhead
+        // is implemented; guard against weapon-less projectiles.
+        projectileObject.CurrentWeapon?.SetTarget(context.Weapon.CurrentTarget);
 
         projectileObject.Speed = ParentWeaponTemplate.WeaponSpeed;
 

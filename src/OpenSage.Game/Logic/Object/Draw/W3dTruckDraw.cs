@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Numerics;
 using OpenSage.Client;
 using OpenSage.Data.Ini;
@@ -43,7 +43,7 @@ public sealed class W3dTruckDraw : W3dModelDraw
         base.Update(gameTime);
 
         // Rotating wheels
-        var roll = _data.TireRotationMultiplier * GameObject.Speed * gameTime.TotalTime.Milliseconds;
+        var roll = _data.TireRotationMultiplier * GameObject.Speed * (float) gameTime.TotalTime.TotalMilliseconds;
 
         foreach (var (boneName, affectedBySteering) in _boneList)
         {

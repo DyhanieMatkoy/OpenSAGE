@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -35,7 +35,7 @@ public class W3dModelDraw : DrawModule
 
     public AnimationState PreviousAnimationState { get; private set; }
 
-    protected ModelInstance ActiveModelInstance => _activeModelDrawConditionState.Model;
+    protected ModelInstance ActiveModelInstance => _activeModelDrawConditionState?.Model;
 
     public override IEnumerable<BitArray<ModelConditionFlag>> ModelConditionStates
     {
@@ -302,6 +302,14 @@ public class W3dModelDraw : DrawModule
 
     internal override (ModelInstance, ModelBone) FindBone(string boneName)
     {
+        // The active model instance can be null while a condition state
+        // rebuild is pending (e.g. the Loaded flag toggling on a transport);
+        // callers treat a null bone as "not found" and fall back.
+        if (ActiveModelInstance == null)
+        {
+            return (null, null);
+        }
+
         return (ActiveModelInstance, ActiveModelInstance.Model.BoneHierarchy.Bones.FirstOrDefault(x => string.Equals(x.Name, boneName, StringComparison.OrdinalIgnoreCase)));
     }
 

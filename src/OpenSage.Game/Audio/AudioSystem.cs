@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using OpenSage.Graphics.Cameras;
@@ -15,11 +15,24 @@ public sealed class AudioSystem : GameSystem
     private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
     private readonly List<AudioSource> _sources;
+    private readonly Dictionary<(int, int, int, Submixer), Stack<AudioSource>> _voicePool;
+    private readonly Dictionary<AudioSource, (int, int, int, Submixer)> _sourceFormats;
     private readonly Dictionary<string, AudioBuffer> _cached;
     private readonly AudioEngine _engine;
     private readonly AudioSettings _settings;
     private readonly Audio3DEngine _3dengine;
     private readonly Dictionary<AudioVolumeSlider, Submixer> _mixers;
+
+    // One-shot voice management: the native backend destabilises under
+    // voice storms (every detonation FX queues one), so cap how many are
+    // alive at once and how many may be created per frame. Voices are
+    // pooled per format and NEVER destroyed mid-run — destroying a voice
+    // while XAudio2's processing thread still holds it races a native
+    // callback and fail-fasts the process (0xC000041D).
+    private const int MaxLiveVoices = 32;
+    private const int MaxTotalVoices = 64;
+    private const int MaxVoicesPerFrame = 4;
+    private int _spawnedThisFrame;
 
     private readonly Random _random;
 
@@ -33,6 +46,8 @@ public sealed class AudioSystem : GameSystem
         _engine = AddDisposable(AudioEngine.CreateDefault());
         _3dengine = _engine.Create3DEngine();
         _sources = new List<AudioSource>();
+        _voicePool = new Dictionary<(int, int, int, Submixer), Stack<AudioSource>>();
+        _sourceFormats = new Dictionary<AudioSource, (int, int, int, Submixer)>();
         _cached = new Dictionary<string, AudioBuffer>();
         _mixers = new Dictionary<AudioVolumeSlider, Submixer>();
         _settings = game.AssetStore.AudioSettings.Current;
@@ -53,6 +68,30 @@ public sealed class AudioSystem : GameSystem
         if (camera != null)
         {
             UpdateListener(camera);
+        }
+
+        _spawnedThisFrame = 0;
+
+        // Finished one-shot voices go back to the pool instead of being
+        // destroyed: DestroyVoice mid-run races XAudio2's processing
+        // callbacks (process fail-fast 0xC000041D under FX storms).
+        for (var i = _sources.Count - 1; i >= 0; i--)
+        {
+            var source = _sources[i];
+            if (!source.IsPlaying())
+            {
+                source.Stop();
+                _sources.RemoveAt(i);
+                if (_sourceFormats.Remove(source, out var fmt))
+                {
+                    if (!_voicePool.TryGetValue(fmt, out var pool))
+                    {
+                        pool = new Stack<AudioSource>();
+                        _voicePool[fmt] = pool;
+                    }
+                    pool.Push(source);
+                }
+            }
         }
 
         if (_currentTrack != null && !_currentTrack.IsPlaying)
@@ -86,10 +125,26 @@ public sealed class AudioSystem : GameSystem
 
     protected override void Dispose(bool disposeManagedResources)
     {
-        base.Dispose(disposeManagedResources);
-
+        // Voices are not registered with AddDisposable (see GetSound);
+        // destroy them ourselves only now, at shutdown, when the audio
+        // thread no longer races us.
+        foreach (var source in _sources)
+        {
+            source.Dispose();
+        }
         _sources.Clear();
+        foreach (var pool in _voicePool.Values)
+        {
+            foreach (var source in pool)
+            {
+                source.Dispose();
+            }
+        }
+        _voicePool.Clear();
+        _sourceFormats.Clear();
         _cached.Clear();
+
+        base.Dispose(disposeManagedResources);
     }
 
     /// <summary>
@@ -98,6 +153,14 @@ public sealed class AudioSystem : GameSystem
     public AudioSource GetSound(FileSystemEntry entry,
         AudioVolumeSlider? vslider = AudioVolumeSlider.None, bool loop = false)
     {
+        // Diagnostic switch: JOYRIDE_SILENT=1 mutes every one-shot sound so
+        // audio-stack crashes can be isolated from game-logic crashes.
+        if (string.Equals(Environment.GetEnvironmentVariable("JOYRIDE_SILENT"), "1",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
         AudioBuffer buffer;
 
         if (!_cached.ContainsKey(entry.FilePath))
@@ -118,13 +181,45 @@ public sealed class AudioSystem : GameSystem
 
         var mixer = (vslider.HasValue && vslider.Value != AudioVolumeSlider.None) ?
                     _mixers[vslider.Value] : null;
-        var source = AddDisposable(_engine.CreateSource(mixer));
-        source.QueueBuffer(buffer);
-        // TODO: Implement looping
 
+        var fmt = buffer.Format;
+        var key = (fmt.SampleRate, fmt.BitsPerSample, fmt.Channels, mixer);
+
+        // Reuse an idle voice with a matching format. If the budget is
+        // exhausted, drop the sound like the original mixer's limits do.
+        AudioSource source = null;
+        if (_voicePool.TryGetValue(key, out var pool) && pool.Count > 0)
+        {
+            source = pool.Pop();
+        }
+        else if (_sources.Count < MaxLiveVoices
+            && _sources.Count + PoolSize() < MaxTotalVoices
+            && _spawnedThisFrame < MaxVoicesPerFrame)
+        {
+            source = _engine.CreateSource(mixer);
+        }
+
+        if (source == null)
+        {
+            return null;
+        }
+
+        source.QueueBuffer(buffer);
+        _sourceFormats[source] = key;
         _sources.Add(source);
+        _spawnedThisFrame++;
 
         return source;
+    }
+
+    private int PoolSize()
+    {
+        var total = 0;
+        foreach (var pool in _voicePool.Values)
+        {
+            total += pool.Count;
+        }
+        return total;
     }
 
     private FileSystemEntry ResolveAudioEventEntry(AudioEvent ev)
@@ -177,7 +272,17 @@ public sealed class AudioSystem : GameSystem
         {
             source.Stop();
         }
-        _sources.Remove(source);
+        // Return the voice to the pool rather than destroying it (see the
+        // pooling note in Update).
+        if (_sources.Remove(source) && _sourceFormats.Remove(source, out var fmt))
+        {
+            if (!_voicePool.TryGetValue(fmt, out var pool))
+            {
+                pool = new Stack<AudioSource>();
+                _voicePool[fmt] = pool;
+            }
+            pool.Push(source);
+        }
     }
 
     private AudioSource PlayAudioEventBase(BaseAudioEventInfo baseAudioEvent, bool looping = false)
@@ -201,7 +306,10 @@ public sealed class AudioSystem : GameSystem
         }
 
         var source = GetSound(entry, audioEvent.SubmixSlider, looping || audioEvent.Control.HasFlag(AudioControlFlags.Loop));
-        source.Volume = (float)audioEvent.Volume;
+        if (source != null)
+        {
+            source.Volume = (float)audioEvent.Volume;
+        }
         return source;
     }
 

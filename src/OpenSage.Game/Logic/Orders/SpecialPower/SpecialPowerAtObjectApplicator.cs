@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -31,8 +31,8 @@ internal abstract class SpecialPowerAtObjectApplicator
             SpecialPowerType.RemoteCharges => throw new NotImplementedException(),
             SpecialPowerType.TimedCharges => throw new NotImplementedException(),
             SpecialPowerType.HackerDisableBuilding => throw new NotImplementedException(),
-            SpecialPowerType.BlackLotusCaptureBuilding => throw new NotImplementedException(),
-            SpecialPowerType.InfantryCaptureBuilding => throw new NotImplementedException(),
+            SpecialPowerType.BlackLotusCaptureBuilding => ExecuteCaptureBuilding,
+            SpecialPowerType.InfantryCaptureBuilding => ExecuteCaptureBuilding,
             SpecialPowerType.BlackLotusDisableVehicleHack => throw new NotImplementedException(),
             SpecialPowerType.BlackLotusStealCashHack => throw new NotImplementedException(),
             SpecialPowerType.DisguiseAsVehicle => throw new NotImplementedException(),
@@ -46,6 +46,35 @@ internal abstract class SpecialPowerAtObjectApplicator
     private static void ExecuteCashHack(ObjectArguments arguments, IReadOnlyCollection<GameObject> selectedObjects)
     {
         arguments.CommandCenter?.FindBehavior<CashHackSpecialPower>()?.Activate(arguments.Target);
+    }
+
+    /// <summary>
+    /// Infantry (and Black Lotus) building capture: the selected units walk to
+    /// the target structure and take it over (see AIUpdate.AICaptureObject).
+    /// Any structure that is not immune to capture qualifies — the command
+    /// button's cursor flags already limit what the player can click in the
+    /// GUI (rangers: neutral objects only).
+    /// </summary>
+    private static void ExecuteCaptureBuilding(ObjectArguments arguments, IReadOnlyCollection<GameObject> selectedObjects)
+    {
+        var target = arguments.Target;
+        if (target is not { IsDestroyed: false } || target.Owner == arguments.Caller)
+        {
+            return; // gone, or already ours
+        }
+
+        if (!target.IsStructure || target.IsKindOf(ObjectKinds.ImmuneToCapture))
+        {
+            return;
+        }
+
+        foreach (var unit in selectedObjects)
+        {
+            if (unit is { IsDestroyed: false } && unit != target)
+            {
+                unit.FindBehavior<AIUpdate>()?.AICaptureObject(target);
+            }
+        }
     }
 }
 

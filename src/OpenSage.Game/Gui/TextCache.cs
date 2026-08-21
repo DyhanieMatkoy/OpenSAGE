@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using ImGuiNET;
@@ -196,14 +196,21 @@ internal sealed class TextCache : DisposableBase
                 };
 
                 var wrappingLength = size.Width;
-                var horizontalAlignment = key.Alignment == TextAlignment.Center
-                    ? HorizontalAlignment.Center
-                    : HorizontalAlignment.Left;
+                var horizontalAlignment = key.Alignment switch
+                {
+                    TextAlignment.Center => HorizontalAlignment.Center,
+                    TextAlignment.Trailing => HorizontalAlignment.Right,
+                    _ => HorizontalAlignment.Left,
+                };
                 var verticalAlignment = VerticalAlignment.Center;
 
                 if (horizontalAlignment == HorizontalAlignment.Center)
                 {
                     location.X = size.Width / 2f;
+                }
+                else if (horizontalAlignment == HorizontalAlignment.Right)
+                {
+                    location.X = size.Width;
                 }
 
                 var regularRenderOptions = new RichTextOptions(actualFont)

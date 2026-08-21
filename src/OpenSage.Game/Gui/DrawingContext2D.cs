@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using OpenSage.Content;
@@ -256,6 +256,17 @@ public sealed class DrawingContext2D : DisposableBase
         drawLine(new RectangleF(rect.Right - strokeWidth, rect.Y, strokeWidth, rect.Height)); // Right
     }
 
+    public void DrawFilledRectangle(RectangleF rect, in ColorRgbaF fillColor)
+    {
+        rect = RectangleF.Transform(rect, _currentTransform);
+
+        _spriteBatch.DrawImage(
+            _solidWhiteTexture,
+            null,
+            rect,
+            GetModifiedColorWithCurrentOpacity(fillColor));
+    }
+
     private ColorRgbaF GetModifiedColorWithCurrentOpacity(in ColorRgbaF color)
     {
         return color.WithA(color.A * _currentOpacity);
@@ -343,7 +354,8 @@ public sealed class DrawingContext2D : DisposableBase
 public enum TextAlignment
 {
     Leading,
-    Center
+    Center,
+    Trailing
 }
 
 public enum FontWeight

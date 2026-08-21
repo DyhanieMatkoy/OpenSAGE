@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using OpenSage.Client;
@@ -26,7 +26,16 @@ public sealed class W3dTreeDraw : DrawModule
     {
         _gameEngine = gameEngine;
         _moduleData = moduleData;
-        _modelInstance = AddDisposable(_moduleData.Model.Value.CreateInstance(_gameEngine.AssetLoadContext));
+
+        // Some objects reference models that don't exist (e.g. ZH RubbleMound's
+        // "PTXBirch04.PTXbir04"); tolerate that instead of crashing.
+        var model = _moduleData.Model?.Value;
+        if (model == null)
+        {
+            return;
+        }
+
+        _modelInstance = AddDisposable(model.CreateInstance(_gameEngine.AssetLoadContext));
         //TODO: overwrite texture somehow & take care of other fields
     }
 
@@ -38,6 +47,11 @@ public sealed class W3dTreeDraw : DrawModule
             Dictionary<string, bool> shownSubObjects = null,
             Dictionary<string, bool> hiddenSubObjects = null)
     {
+        if (_modelInstance == null)
+        {
+            return;
+        }
+
         _modelInstance.BuildRenderList(
             renderList,
             camera,
@@ -64,12 +78,12 @@ public sealed class W3dTreeDraw : DrawModule
 
     internal override void SetWorldMatrix(in Matrix4x4 worldMatrix)
     {
-        _modelInstance.SetWorldMatrix(worldMatrix);
+        _modelInstance?.SetWorldMatrix(worldMatrix);
     }
 
     internal override void Update(in TimeInterval time)
     {
-        _modelInstance.Update(time);
+        _modelInstance?.Update(time);
     }
 }
 

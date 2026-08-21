@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -118,7 +118,30 @@ public class Player : IPersistableObject
             }
         }
 
-        return true;
+        // The player must also own an object which provides this special power and is not
+        // under construction. This prevents e.g. the superweapon shortcut buttons from being
+        // enabled before the corresponding building (e.g. a Particle Cannon) has been built.
+        // Note: BuildProgress cannot be used here - map-placed and starting buildings are
+        // created with BuildProgress 0; only dozer construction advances it.
+        foreach (var gameObject in _game.GameLogic.Objects)
+        {
+            if (gameObject.Owner != this
+                || gameObject.IsDestroyed
+                || gameObject.IsBeingConstructed())
+            {
+                continue;
+            }
+
+            foreach (var specialPowerModule in gameObject.FindBehaviors<SpecialPowerModule>())
+            {
+                if (specialPowerModule.Matches(specialPower))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public ColorRgb Color { get; }

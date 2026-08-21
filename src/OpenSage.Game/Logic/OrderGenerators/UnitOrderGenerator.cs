@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -11,7 +11,7 @@ using OpenSage.Mathematics;
 
 namespace OpenSage.Logic.OrderGenerators;
 
-internal sealed class UnitOrderGenerator(IGame game) : OrderGenerator(game)
+public sealed class UnitOrderGenerator(IGame game) : OrderGenerator(game)
 {
     public override bool CanDrag => false;
 
@@ -53,7 +53,7 @@ internal sealed class UnitOrderGenerator(IGame game) : OrderGenerator(game)
     private OrderType? GetOrderTypeForState(KeyModifiers keyModifiers)
     {
         if (SelectedUnits is not null && (SelectedUnits.Count == 0 ||
-                                          SelectedUnits.All(u => u.Owner != LocalPlayer)))
+                                          SelectedUnits.All(u => u is not null && u.Owner != LocalPlayer)))
         {
             return WorldObject != null ? OrderType.SetSelection : OrderType.Zero;
         }

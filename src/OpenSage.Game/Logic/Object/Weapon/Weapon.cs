@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using ImGuiNET;
 
 namespace OpenSage.Logic.Object;
@@ -39,7 +39,9 @@ public sealed class Weapon : IPersistableObject
 
     internal WeaponTarget CurrentTarget { get; private set; }
 
-    private Vector3? CurrentTargetPosition => CurrentTarget?.TargetPosition;
+    private Vector3? CurrentTargetPosition => CurrentTarget == null || CurrentTarget.IsDestroyed
+        ? null
+        : CurrentTarget.TargetPosition;
 
     public bool HasValidTarget
     {
@@ -118,12 +120,14 @@ public sealed class Weapon : IPersistableObject
 
     public void LogicTick()
     {
-        _stateMachine.Update();
-
+        // Clear a destroyed target BEFORE updating the state machine: the states
+        // query CurrentTargetPosition, which dereferences the target object.
         if (CurrentTarget != null && CurrentTarget.IsDestroyed)
         {
-            CurrentTarget = null;
+            SetTarget(null);
         }
+
+        _stateMachine.Update();
     }
 
     public void Fire()

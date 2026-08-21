@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Numerics;
 using ImGuiNET;
 using OpenSage.Content;
@@ -42,6 +42,12 @@ public class SpecialPowerModule : BehaviorModule, IUpgradableScienceModule
         {
             // items with a sharedsyncedtimer have their countdown set to 0 when not unlocked
             ResetCountdown();
+        }
+        else if (moduleData.SpecialPower.Value.RequiredSciences.Length == 0)
+        {
+            // special powers that require no science (e.g. spy satellite) are never
+            // unlocked by a science purchase, so they are available immediately
+            Unlock();
         }
     }
 
