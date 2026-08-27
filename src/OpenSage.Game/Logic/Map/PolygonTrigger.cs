@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System;
 using System.IO;
@@ -133,19 +133,20 @@ public sealed class PolygonTrigger : IPersistableObject
 
         var numPoints = reader.ReadUInt32();
 
-        // ZH Compatibility: Original ZH code logs a warning if there are fewer than 2 points, but that's not a valid polygon.
-        // Likely an off-by-one error.
-        if (numPoints < 3)
-        {
-            Logger.Warn($"Polygon trigger '{result.Name}' has less than 3 points, ignoring.");
-            return null;
-        }
-
         result.Points = new Point3D[numPoints];
 
         for (var i = 0; i < numPoints; i++)
         {
             result.Points[i] = reader.ReadPoint3D();
+        }
+
+        // ZH Compatibility: Original ZH code logs a warning if there are fewer than 2 points, but that's not a valid polygon.
+        // Likely an off-by-one error.
+        // Points are still consumed above so the stream position stays valid for subsequent triggers.
+        if (numPoints < 3)
+        {
+            Logger.Warn($"Polygon trigger '{result.Name}' has less than 3 points, ignoring.");
+            return null;
         }
 
         return result;

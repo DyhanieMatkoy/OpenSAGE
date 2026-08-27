@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenSage.Data.Map;
@@ -89,19 +89,31 @@ internal static class SidesListUtility
     {
         var originalMapPlayers = mapFile.SidesList.Players;
 
-        // Neutral player.
-        mapPlayers.Add(originalMapPlayers[0]);
+        // Neutral player. Some custom maps have no declared sides at all;
+        // fall back to synthesized players so skirmish still works on them.
+        mapPlayers.Add(originalMapPlayers.Count > 0
+            ? originalMapPlayers[0]
+            : Player.CreateNeutralPlayer());
 
         // Civilian player. It isn't necessarily the second player.
         // TODO: There might be more than one civilian player.
-        mapPlayers.Add(originalMapPlayers.FirstOrDefault(x => x.Faction == "FactionCivilian"));
+        mapPlayers.Add(originalMapPlayers.FirstOrDefault(x => x.Faction == "FactionCivilian")
+            ?? Player.CreateCivilianPlayer());
 
         //var hasAIPlayer = false;
         for (var i = 0; i < playerSettings.Length; i++)
         {
             var playerSetting = playerSettings[i];
 
-            var factionPlayer = originalMapPlayers.FirstOrDefault(x => x.Faction == playerSetting.SideName);
+            // Fall back to a synthesized player when the map declares no player
+            // for this faction (e.g. custom maps without skirmish sides).
+            var factionPlayer = originalMapPlayers.FirstOrDefault(x => x.Faction == playerSetting.SideName)
+                ?? new Player
+                {
+                    Faction = playerSetting.SideName,
+                    Name = playerSetting.SideName,
+                    DisplayName = playerSetting.SideName,
+                };
 
             var isHuman = playerSetting.Owner == PlayerOwner.Player;
 
@@ -271,6 +283,26 @@ internal static class SidesListUtility
         mapTeams.Add(CreateDefaultTeam("ReplayObserver"));
     }
 
+    private static string GetSkirmishSourcePlayerName(IGame game, PlayerSetting playerSetting)
+    {
+        return $"Faction{GetPlayerSideName(game, playerSetting)}";
+    }
+
+    private static string GetPlayerSideName(IGame game, PlayerSetting playerSetting)
+    {
+        // GetByName returns null for unknown factions; fall back to the
+        // side name itself (e.g. "FactionAmerica" -> "America").
+        var side = game.AssetStore.PlayerTemplates.GetByName(playerSetting.SideName)?.Side;
+        if (!string.IsNullOrEmpty(side))
+        {
+            return side;
+        }
+
+        return playerSetting.SideName.StartsWith("Faction", StringComparison.OrdinalIgnoreCase)
+            ? playerSetting.SideName["Faction".Length..]
+            : playerSetting.SideName;
+    }
+
     // TODO(Port): SidesList.PrepareForMpOrSkirmish contains a ported near-equivalent of this function
     private static void CreateTeamsFromScbFile(
         IGame game,
@@ -316,8 +348,7 @@ internal static class SidesListUtility
             {
                 if (!mapPlayers[i].IsHuman)
                 {
-                    var playerSide = game.AssetStore.PlayerTemplates.GetByName(playerSettings[i - 2].SideName).Side;
-                    var sourcePlayerName = $"Faction{playerSide}";
+                    var sourcePlayerName = GetSkirmishSourcePlayerName(game, playerSettings[i - 2]);
 
                     // Copy the scripts from the according skirmish player for all AI players.
                     CopyScripts(
@@ -374,8 +405,7 @@ internal static class SidesListUtility
         {
             if (!mapPlayers[i].IsHuman)
             {
-                var playerSide = game.AssetStore.PlayerTemplates.GetByName(playerSettings[i - 2].SideName).Side;
-                var sourcePlayerName = $"Skirmish{playerSide}";
+                var sourcePlayerName = $"Skirmish{GetPlayerSideName(game, playerSettings[i - 2])}";
 
                 // Copy the scripts from the according skirmish player for all AI players.
                 CopyScripts(

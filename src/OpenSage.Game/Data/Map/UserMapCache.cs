@@ -68,7 +68,17 @@ internal class UserMapCache
 
             if (buildMapCache)
             {
-                mapCache = BuildMapCache(mapEntry, fileInfo, assetStore);
+                try
+                {
+                    mapCache = BuildMapCache(mapEntry, fileInfo, assetStore);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException)
+                {
+                    // A single corrupt user map (e.g. a broken copy) must not
+                    // prevent the game from starting - just skip that map.
+                    Logger.Warn($"Failed to parse user map '{mapEntryFullPath}', skipping: {ex.Message}");
+                    continue;
+                }
             }
 
             mapCacheEntries.Add(mapEntryFullPath, mapCache);

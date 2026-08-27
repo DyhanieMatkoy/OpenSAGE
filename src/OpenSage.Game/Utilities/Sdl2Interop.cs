@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using Veldrid.Sdl2;
 
@@ -62,6 +62,15 @@ internal static class Sdl2Interop
     private static readonly SDL_GetDisplayDPI_Delegate GetDisplayDPIImpl = Sdl2Native.LoadFunction<SDL_GetDisplayDPI_Delegate>("SDL_GetDisplayDPI");
 
     public static unsafe int SDL_GetDisplayDPI(int displayIndex, float* ddpi, float* hdpi, float* vdpi) => GetDisplayDPIImpl(displayIndex, ddpi, hdpi, vdpi);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int SDL_GetDisplayUsableBounds_Delegate(int displayIndex, out SDL_Rect rect);
+
+    private static readonly SDL_GetDisplayUsableBounds_Delegate GetDisplayUsableBoundsImpl = Sdl2Native.LoadFunction<SDL_GetDisplayUsableBounds_Delegate>("SDL_GetDisplayUsableBounds");
+
+    /// <summary>Usable desktop area of a display (excludes taskbar etc.); false on failure.</summary>
+    public static bool TryGetDisplayUsableBounds(int displayIndex, out SDL_Rect rect) =>
+        GetDisplayUsableBoundsImpl(displayIndex, out rect) == 0;
 
     public static unsafe float GetDisplayScale(int displayIndex)
     {
