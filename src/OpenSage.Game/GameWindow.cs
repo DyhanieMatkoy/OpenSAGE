@@ -40,6 +40,9 @@ public sealed class GameWindow : DisposableBase
         }
     }
 
+    public bool HasFocus => _window.Focused;
+    public System.Numerics.Vector2 MouseDelta => _window.MouseDelta;
+
     public bool IsCursorVisible
     {
         get => _window.CursorVisible;
@@ -221,6 +224,50 @@ public sealed class GameWindow : DisposableBase
             y = Math.Clamp(y, usable.Y, usable.Y + usable.H - Math.Min(60, height));
         }
         return new Rectangle(x, y, width, height);
+    }
+
+    /// <summary>
+    /// Usable (taskbar-excluded) size of the primary display; false if SDL
+    /// cannot tell. Used by graphics settings to filter resolution presets.
+    /// </summary>
+    public static bool TryGetPrimaryDisplaySize(out int width, out int height)
+    {
+        if (Sdl2Interop.TryGetDisplayUsableBounds(0, out var usable))
+        {
+            width = usable.W;
+            height = usable.H;
+            return true;
+        }
+        width = 0;
+        height = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Switches to the normal (windowed) state with the given client size,
+    /// centered on the primary display — the graphics menu "window
+    /// resolution" action. Fullscreen/maximized is left first so the bounds
+    /// actually apply; the swapchain follows via HandleResized.
+    /// </summary>
+    public void CenterWindowed(int width, int height)
+    {
+        if (_window.WindowState != WindowState.Normal)
+        {
+            _window.WindowState = WindowState.Normal;
+        }
+        Rectangle bounds;
+        if (Sdl2Interop.TryGetDisplayUsableBounds(0, out var usable))
+        {
+            bounds = ClampedBounds(
+                usable.X + (usable.W - width) / 2,
+                usable.Y + (usable.H - height) / 2,
+                width, height);
+        }
+        else
+        {
+            bounds = new Rectangle(80, 60, width, height);
+        }
+        SetWindowBounds(bounds);
     }
 
     private void SetWindowBounds(Rectangle bounds) => SetWindowBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);

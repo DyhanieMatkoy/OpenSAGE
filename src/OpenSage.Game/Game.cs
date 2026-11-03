@@ -622,6 +622,20 @@ public sealed class Game : DisposableBase, IGame
             gameType);
     }
 
+    /// <summary>Load an already parsed map as inert terrain/water, without starting a game.</summary>
+    public void LoadExplorerMap(MapFile mapFile, string mapPath)
+    {
+        Scripting.Active = false;
+        GraphicsDevice.WaitForIdle();
+        Scene3D = null;
+        SidesListUtility.SetupGameSides(this, mapFile, null, GameType.SinglePlayer,
+            out var players, out var teams, out var scripts);
+        TerrainLogic.SetHeightMapData(mapFile.HeightMapData);
+        new Scene3D(this, mapFile, mapPath, players, teams,
+            System.Array.Empty<OpenSage.Scripting.ScriptList>(), GameType.SinglePlayer, explorer: true);
+        foreach (var wnd in Scene2D.WndWindowManager.WindowStack) wnd.Hide();
+    }
+
     public Window LoadWindow(string wndFileName)
     {
         var entry = ContentManager.FileSystem.GetFile(Path.Combine("Window", wndFileName));
@@ -855,6 +869,7 @@ public sealed class Game : DisposableBase, IGame
 
     private void LogicTick()
     {
+        if (Scene3D is Scene3D { IsExplorer: true }) return;
         GameLogic.Update();
 
         NetworkMessageBuffer?.Tick();

@@ -116,6 +116,8 @@ public sealed class Scene3D : DisposableBase, IScene3D
 
     public RadarDrawUtil RadarDrawUtil { get; }
 
+    public bool IsExplorer { get; private set; }
+
     internal Scene3D(
         IGame game,
         MapFile mapFile,
@@ -123,9 +125,11 @@ public sealed class Scene3D : DisposableBase, IScene3D
         Data.Map.Player[] mapPlayers,
         Data.Map.Team[] mapTeams,
         ScriptList[] mapScriptLists,
-        GameType gameType)
-        : this(game, () => game.Viewport, game.InputMessageBuffer, false, mapFile, mapPath)
+        GameType gameType,
+        bool explorer = false)
+        : this(game, () => game.Viewport, game.InputMessageBuffer, explorer, mapFile, mapPath)
     {
+        IsExplorer = explorer;
         game.Scene3D = this;
 
         game.PlayerManager.OnNewGame(mapPlayers, gameType);
@@ -139,7 +143,7 @@ public sealed class Scene3D : DisposableBase, IScene3D
         LoadObjects(
             game.AssetStore.LoadContext,
             Terrain.HeightMap,
-            mapFile.ObjectsList.Objects,
+            explorer ? Array.Empty<MapObject>() : mapFile.ObjectsList.Objects,
             MapFile.NamedCameras,
             out var waypoints,
             out var roads,
@@ -157,7 +161,7 @@ public sealed class Scene3D : DisposableBase, IScene3D
         };
 
         TacticalView = new TacticalView(game.AssetStore.GameData.Current, Camera, game.TerrainLogic, game.Cursors, GameEngine.MsPerLogicFrame);
-        RegisterInputHandler(TacticalView.LookAtTranslator, game.InputMessageBuffer);
+        if (!explorer) RegisterInputHandler(TacticalView.LookAtTranslator, game.InputMessageBuffer);
 
         game.ContentManager.GraphicsDevice.WaitForIdle();
 
@@ -350,6 +354,7 @@ public sealed class Scene3D : DisposableBase, IScene3D
 
     public void LogicTick(in TimeInterval time)
     {
+        if (IsExplorer) return;
         Game.PlayerManager.LogicTick();
 
         foreach (var gameObject in GameObjects.Objects)
@@ -362,6 +367,11 @@ public sealed class Scene3D : DisposableBase, IScene3D
 
     public void LocalLogicTick(in TimeInterval gameTime, float tickT)
     {
+        if (IsExplorer)
+        {
+            Terrain?.Update(Waters, gameTime);
+            return;
+        }
         _orderGeneratorInputHandler?.Update();
 
         foreach (var gameObject in GameObjects.Objects)

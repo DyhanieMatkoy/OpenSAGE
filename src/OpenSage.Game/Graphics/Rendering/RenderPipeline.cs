@@ -18,7 +18,13 @@ internal sealed class RenderPipeline : DisposableBase
 
     private const int ParallelCullingBatchSize = 128;
 
-    private static readonly RgbaFloat ClearColor = new RgbaFloat(105, 105, 105, 255);
+    /// <summary>
+    /// Clear color = «небо» над горизонтом воды. Исторически задавался как
+    /// RgbaFloat(105, 105, 105, 255) — но RgbaFloat принимает 0..1, значения
+    /// клампятся к чистому белому. Сделан изменяемым: игра (FilthRaid)
+    /// назначает свой цвет из настроек.
+    /// </summary>
+    public static RgbaFloat ClearColor { get; set; } = new(1f, 1f, 1f, 1f);
 
     public static readonly OutputDescription GameOutputDescription = new OutputDescription(
         new OutputAttachmentDescription(PixelFormat.D24_UNorm_S8_UInt),

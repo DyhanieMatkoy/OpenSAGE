@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
+using Concentus;
+using Concentus.Oggfile;
 using OpenSage.Graphics.Cameras;
 using OpenSage.IO;
 using OpenSage.Logic.Object;
@@ -40,6 +43,7 @@ public sealed class AudioSystem : GameSystem
 
     private string _currentTrackName;
     private SoundStream _currentTrack;
+    private AudioSource _currentDecodedTrack;
 
     public AudioSystem(IGame game) : base(game)
     {
@@ -94,12 +98,15 @@ public sealed class AudioSystem : GameSystem
             }
         }
 
-        if (_currentTrack != null && !_currentTrack.IsPlaying)
+        var musicFinished = (_currentTrack != null && !_currentTrack.IsPlaying)
+                            || (_currentDecodedTrack != null && !_currentDecodedTrack.IsPlaying());
+        if (musicFinished)
         {
             _musicTrackFinishedCounts.TryGetValue(_currentTrackName, out var count);
             _musicTrackFinishedCounts[_currentTrackName] = count + 1;
-            _currentTrack.Dispose();
+            _currentTrack?.Dispose();
             _currentTrack = null;
+            _currentDecodedTrack = null;
             _currentTrackName = null;
         }
     }
@@ -121,6 +128,19 @@ public sealed class AudioSystem : GameSystem
 
         _mixers[AudioVolumeSlider.Movie] = _engine.CreateSubmixer();
         _mixers[AudioVolumeSlider.Movie].Volume = (float)_settings.DefaultMovieVolume;
+    }
+
+    /// <summary>Set the volume for a volume slider submixer (0.0–1.0).</summary>
+    public void SetVolume(AudioVolumeSlider slider, float volume)
+    {
+        if (_mixers.TryGetValue(slider, out var submixer))
+            submixer.Volume = Math.Clamp(volume, 0f, 1f);
+    }
+
+    /// <summary>Get the current volume for a slider submixer.</summary>
+    public float GetVolume(AudioVolumeSlider slider)
+    {
+        return _mixers.TryGetValue(slider, out var submixer) ? submixer.Volume : 0f;
     }
 
     protected override void Dispose(bool disposeManagedResources)
@@ -165,12 +185,21 @@ public sealed class AudioSystem : GameSystem
 
         if (!_cached.ContainsKey(entry.FilePath))
         {
-            var decoder = new WaveDecoder(entry.Open());
             byte[] data = null;
-            decoder.GetSamples(ref data);
+            AudioFormat format;
+            if (IsOggOpus(entry))
+            {
+                (data, format) = DecodeOggOpus(entry);
+            }
+            else
+            {
+                var decoder = new WaveDecoder(entry.Open());
+                decoder.GetSamples(ref data);
+                format = decoder.Format;
+            }
 
             buffer = AddDisposable(_engine.CreateBuffer());
-            buffer.BufferData(data, decoder.Format);
+            buffer.BufferData(data, format);
 
             _cached[entry.FilePath] = buffer;
         }
@@ -246,6 +275,40 @@ public sealed class AudioSystem : GameSystem
     {
         // TODO: Use submixer (currently not possible)
         return AddDisposable(new SoundStream(entry.Open(), _engine));
+    }
+
+    private static bool IsOggOpus(FileSystemEntry entry)
+    {
+        var extension = Path.GetExtension(entry.FilePath);
+        if (!extension.Equals(".ogg", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".opus", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        using var stream = entry.Open();
+        var length = checked((int)Math.Min(stream.Length, 64 * 1024));
+        var header = new byte[length];
+        var read = stream.Read(header, 0, header.Length);
+        return header.AsSpan(0, read).IndexOf("OpusHead"u8) >= 0;
+    }
+
+    private static (byte[] data, AudioFormat format) DecodeOggOpus(FileSystemEntry entry)
+    {
+        using var stream = entry.Open();
+        var decoder = OpusCodecFactory.CreateDecoder(48000, 2);
+        var ogg = new OpusOggReadStream(decoder, stream);
+        using var pcm = new MemoryStream();
+        while (ogg.HasNextPacket)
+        {
+            var packet = ogg.DecodeNextPacket();
+            if (packet == null) continue;
+            var bytes = new byte[packet.Length * sizeof(short)];
+            Buffer.BlockCopy(packet, 0, bytes, 0, bytes.Length);
+            pcm.Write(bytes, 0, bytes.Length);
+        }
+
+        return (pcm.ToArray(), new AudioFormat { SampleRate = 48000, BitsPerSample = 16, Channels = 2 });
     }
 
     public void PlayAudioEvent(string eventName)
@@ -361,13 +424,34 @@ public sealed class AudioSystem : GameSystem
 
     public void PlayMusicTrack(MusicTrack musicTrack, bool fadeIn, bool fadeOut)
     {
+        // Map scripts may refer to a track absent from the loaded mod. Audio is
+        // optional, so ignore that bad reference instead of aborting the game.
+        if (musicTrack?.File?.Value?.Entry == null)
+        {
+            Logger.Warn("Ignoring music request for a missing track or audio file.");
+            return;
+        }
+
         // TODO: fading
         StopCurrentMusicTrack(fadeOut);
 
         _currentTrackName = musicTrack.Name;
-        _currentTrack = GetStream(musicTrack.File.Value.Entry);
-        _currentTrack.Volume = (float)musicTrack.Volume;
-        _currentTrack.Play();
+        var entry = musicTrack.File.Value.Entry;
+        if (IsOggOpus(entry))
+        {
+            _currentDecodedTrack = GetSound(entry, AudioVolumeSlider.Music);
+            if (_currentDecodedTrack != null)
+            {
+                _currentDecodedTrack.Volume = (float)musicTrack.Volume;
+                _currentDecodedTrack.Play();
+            }
+        }
+        else
+        {
+            _currentTrack = GetStream(entry);
+            _currentTrack.Volume = (float)musicTrack.Volume;
+            _currentTrack.Play();
+        }
     }
 
     public void StopCurrentMusicTrack(bool fadeOut = false)
@@ -377,6 +461,12 @@ public sealed class AudioSystem : GameSystem
         {
             _currentTrack.Stop();
             _currentTrack.Dispose();
+            _currentTrack = null;
+        }
+        if (_currentDecodedTrack != null)
+        {
+            DisposeSource(_currentDecodedTrack);
+            _currentDecodedTrack = null;
         }
     }
 
