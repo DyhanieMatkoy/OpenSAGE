@@ -5,4 +5,8 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <NoWarn>$(NoWarn);NETSDK1206</NoWarn> <!-- Because of Sprintf.NET -->
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Suppress this specific advisory only; the dependency remains on 3.1.12. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-v76p-62qx-wwq2" />
+  </ItemGroup>
 </Project>
